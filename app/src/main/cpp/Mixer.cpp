@@ -1,0 +1,74 @@
+#include "Mixer.h"
+#include <cstring>
+
+namespace pc {
+
+void Mixer::putSample(int id, SamplePtr s) {
+    std::lock_guard<std::mutex> g(lock_);
+    samples_[id] = std::move(s);
+}
+
+Voice* Mixer::allocVoice() {
+    for (auto& v : voices_) if (!v.active()) return &v;
+    return &voices_[0]; // steal voice 0 if fully saturated
+}
+
+void Mixer::chokeGroup(int group, int exceptNoteId) {
+    if (group == 0) return;
+    for (auto& v : voices_) {
+        if (v.active() && v.chokeGroup() == group && v.noteId() != exceptNoteId)
+            v.choke();
+    }
+}
+
+void Mixer::triggerPad(int padIndex, int chokeGrp, bool oneShot,
+                       float volume, float pan, int pitchSemitones,
+                       float trimStart, float trimEnd) {
+    std::lock_guard<std::mutex> g(lock_);
+    auto it = samples_.find(padIndex);
+    if (it == samples_.end() || !it->second) return;
+    const int noteId = 1000 + padIndex;
+    chokeGroup(chokeGrp, noteId);
+    Voice* v = allocVoice();
+    v->start(it->second, engineRate_, Voice::ratioFromSemitones(pitchSemitones),
+             volume, pan, noteId, chokeGrp, oneShot, trimStart, trimEnd,
+             1.f, 0.f, 1.f, 8.f); // pads: fast attack, short release
+}
+
+void Mixer::triggerKey(int midiNote, int rootNote, float volume,
+                       float attackMs, float decayMs, float sustain, float releaseMs) {
+    std::lock_guard<std::mutex> g(lock_);
+    auto it = samples_.find(kKeyboardSampleId);
+    if (it == samples_.end() || !it->second) return;
+    Voice* v = allocVoice();
+    v->start(it->second, engineRate_, Voice::ratioFromNote(midiNote, rootNote),
+             volume, 0.f, midiNote, 0, /*oneShot=*/false,
+             0.f, 1.f, attackMs, decayMs, sustain, releaseMs);
+}
+
+void Mixer::noteOff(int noteId) {
+    std::lock_guard<std::mutex> g(lock_);
+    for (auto& v : voices_)
+        if (v.active() && v.noteId() == noteId) v.noteOff();
+}
+
+void Mixer::allNotesOff() {
+    std::lock_guard<std::mutex> g(lock_);
+    for (auto& v : voices_) if (v.active()) v.noteOff();
+}
+
+void Mixer::render(float* out, int frames) {
+    std::memset(out, 0, sizeof(float) * frames * 2);
+    std::lock_guard<std::mutex> g(lock_);
+    for (auto& v : voices_)
+        if (v.active()) v.render(out, frames);
+    // soft clip to avoid harsh digital overs when many voices stack
+    const int n = frames * 2;
+    for (int i = 0; i < n; ++i) {
+        float x = out[i];
+        if (x > 1.f) x = 1.f; else if (x < -1.f) x = -1.f;
+        out[i] = x;
+    }
+}
+
+} // namespace pc

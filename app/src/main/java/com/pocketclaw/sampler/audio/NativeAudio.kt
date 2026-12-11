@@ -1,0 +1,43 @@
+package com.pocketclaw.sampler.audio
+
+/**
+ * JNI bridge to the native Oboe engine (libpocketclaw.so).
+ *
+ * All methods are thin wrappers over C++. The engine runs its own realtime
+ * audio thread; these calls just post commands / load samples.
+ */
+object NativeAudio {
+
+    /** Reserved sample id for the chromatic keyboard instrument. */
+    const val KEYBOARD_ID = -1
+
+    init {
+        System.loadLibrary("pocketclaw")
+    }
+
+    external fun nativeStart(): Boolean
+    external fun nativeStop()
+    external fun nativeSampleRate(): Int
+
+    external fun nativeLoadSample(id: Int, path: String): Boolean
+    external fun nativeLoadFloatSample(id: Int, data: FloatArray, channels: Int, rate: Int): Boolean
+
+    external fun nativeTriggerPad(
+        padIndex: Int, chokeGroup: Int, oneShot: Boolean,
+        volume: Float, pan: Float, pitch: Int, trimStart: Float, trimEnd: Float
+    )
+
+    external fun nativeTriggerKey(
+        note: Int, root: Int, volume: Float,
+        attackMs: Float, decayMs: Float, sustain: Float, releaseMs: Float
+    )
+
+    external fun nativeNoteOff(noteId: Int)
+    external fun nativeAllNotesOff()
+
+    // --- convenience ---
+
+    fun start(): Boolean = nativeStart()
+    fun stop() = nativeStop()
+    fun sampleRate(): Int = nativeSampleRate()
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Match any USB audio/MIDI class device. The MIDI subsystem will
+         enumerate it; we filter to Akai etc. at runtime by product name. -->
+    <usb-device />
+</resources>

@@ -21,3 +21,9 @@ target_link_libraries(pocketclaw
 
 target_compile_options(pocketclaw PRIVATE
         -Wall -Wextra -ffast-math -O3)
+
+# Support 16 KB page sizes (Pixel 8/8a and newer). Aligns the shared library's
+# LOAD segments to 16 KB so Android 15+ devices load it without warnings.
+target_link_options(pocketclaw PRIVATE
+        "-Wl,-z,max-page-size=16384"
+        "-Wl,-z,common-page-size=16384")

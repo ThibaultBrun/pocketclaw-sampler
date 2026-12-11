@@ -31,15 +31,16 @@ import com.pocketclaw.sampler.model.PlayMode
 fun SamplerScreen(vm: SamplerViewModel, onImport: (target: Int) -> Unit) {
     val state by vm.ui.collectAsState()
     var showProjects by remember { mutableStateOf(false) }
+    var editMode by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().background(StudioBg)
     ) {
-        HeaderBar(state) { showProjects = true }
+        HeaderBar(state, editMode, onToggleMode = { editMode = !editMode }) { showProjects = true }
         TransportStrip(state, vm)
         TrackLanes(state, vm)
         Row(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 10.dp)) {
-            PadGrid(state, vm, onImport, Modifier.fillMaxSize())
+            PadGrid(state, vm, editMode, onImport, Modifier.fillMaxSize())
         }
         ChromaticKeyboard(vm, onImport, Modifier.fillMaxWidth().height(120.dp).padding(10.dp))
     }
@@ -66,34 +67,57 @@ fun SamplerScreen(vm: SamplerViewModel, onImport: (target: Int) -> Unit) {
 // ---------------- Header ----------------
 
 @Composable
-private fun HeaderBar(state: UiState, onOpenProjects: () -> Unit) {
+private fun HeaderBar(state: UiState, editMode: Boolean, onToggleMode: () -> Unit, onOpenProjects: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().background(HeaderGradient)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
-            Modifier.size(28.dp).clip(RoundedCornerShape(7.dp))
+            Modifier.size(26.dp).clip(RoundedCornerShape(7.dp))
                 .background(StudioAccent), contentAlignment = Alignment.Center
-        ) { Text("PC", color = Color.Black, fontSize = 11.sp, fontWeight = FontWeight.Black) }
+        ) { Text("PC", color = Color.Black, fontSize = 10.sp, fontWeight = FontWeight.Black) }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text("POCKETCLAW", color = StudioText, fontSize = 15.sp,
-                fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-            Text(state.project.name, color = StudioMuted, fontSize = 11.sp)
+            Text(state.project.name, color = StudioText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LevelMeter(state.micLevel)
+                Spacer(Modifier.width(8.dp))
+                StatusDot("MIDI", state.midiDevice != null, state.midiDevice ?: "no MIDI")
+            }
         }
-        LevelMeter(state.micLevel)
-        Spacer(Modifier.width(12.dp))
-        StatusDot("MIDI", state.midiDevice != null, state.midiDevice ?: "off")
-        Spacer(Modifier.width(10.dp))
-        FilledTonalButton(
-            onClick = onOpenProjects,
-            colors = ButtonDefaults.filledTonalButtonColors(containerColor = StudioSurfaceHi),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            Icon(Icons.Default.FolderOpen, null, tint = StudioAccent, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(6.dp)); Text("Projets", fontSize = 12.sp, color = StudioText)
+        // PLAY / EDIT segmented toggle
+        ModeToggle(editMode, onToggleMode)
+        Spacer(Modifier.width(8.dp))
+        Surface(color = StudioSurfaceHi, shape = CircleShape,
+            modifier = Modifier.clickable { onOpenProjects() }) {
+            Icon(Icons.Default.FolderOpen, "projets", tint = StudioAccent,
+                modifier = Modifier.padding(8.dp).size(18.dp))
         }
+    }
+}
+
+@Composable
+private fun ModeToggle(editMode: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp)).background(StudioSurfaceHi)
+            .clickable { onToggle() }.padding(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SegLabel("PLAY", !editMode, StudioAccent)
+        SegLabel("EDIT", editMode, StudioAmber)
+    }
+}
+
+@Composable
+private fun SegLabel(text: String, active: Boolean, color: Color) {
+    Box(
+        Modifier.clip(RoundedCornerShape(16.dp))
+            .background(if (active) color else Color.Transparent)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
+    ) {
+        Text(text, color = if (active) Color.Black else StudioMuted,
+            fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -145,14 +169,18 @@ private fun TransportStrip(state: UiState, vm: SamplerViewModel) {
                 if (state.seqRecording) StudioAccent2 else StudioSurfaceHi,
                 iconTint = if (state.seqRecording) Color.White else StudioAccent2) { vm.toggleRecordSequence() }
 
-            Column {
-                Text("TEMPO", color = StudioMuted, fontSize = 9.sp, letterSpacing = 1.sp)
-                Text("${state.project.bpm} BPM", color = StudioText, fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold)
+            // compact BPM stepper (frees the whole slider row)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StepBtn("-") { vm.setBpm(state.project.bpm - 1) }
+                Column(horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.padding(horizontal = 6.dp)) {
+                    Text("${state.project.bpm}", color = StudioText, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("BPM", color = StudioMuted, fontSize = 8.sp, letterSpacing = 1.sp)
+                }
+                StepBtn("+") { vm.setBpm(state.project.bpm + 1) }
             }
-            Slider(value = state.project.bpm.toFloat(), onValueChange = { vm.setBpm(it.toInt()) },
-                valueRange = 60f..200f, modifier = Modifier.weight(1f),
-                colors = SliderDefaults.colors(thumbColor = StudioAccent, activeTrackColor = StudioAccent))
+
+            Spacer(Modifier.weight(1f))
 
             // beat indicator
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -167,6 +195,15 @@ private fun TransportStrip(state: UiState, vm: SamplerViewModel) {
     }
     state.lastMixdownPath?.let {
         Text("  ✓ exporté : ${it.substringAfterLast('/')}", color = StudioAccent, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun StepBtn(label: String, onClick: () -> Unit) {
+    Surface(color = StudioSurfaceHi, shape = CircleShape, modifier = Modifier.size(28.dp).clickable { onClick() }) {
+        Box(contentAlignment = Alignment.Center) {
+            Text(label, color = StudioAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        }
     }
 }
 
@@ -225,12 +262,12 @@ private fun MiniToggle(label: String, on: Boolean, onColor: Color, onClick: () -
 // ---------------- Pads ----------------
 
 @Composable
-private fun PadGrid(state: UiState, vm: SamplerViewModel, onImport: (Int) -> Unit, modifier: Modifier) {
+private fun PadGrid(state: UiState, vm: SamplerViewModel, editMode: Boolean, onImport: (Int) -> Unit, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         for (row in 0 until 2) {
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for (col in 0 until 4) {
-                    Pad(row * 4 + col, state, vm, onImport, Modifier.weight(1f).fillMaxHeight())
+                    Pad(row * 4 + col, state, vm, editMode, onImport, Modifier.weight(1f).fillMaxHeight())
                 }
             }
         }
@@ -238,62 +275,64 @@ private fun PadGrid(state: UiState, vm: SamplerViewModel, onImport: (Int) -> Uni
 }
 
 @Composable
-private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int) -> Unit, modifier: Modifier) {
+private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, editMode: Boolean,
+               onImport: (Int) -> Unit, modifier: Modifier) {
     val pad = state.project.pads[index]
     val isRec = state.recordingPadIndex == index
     val hasSample = pad.sampleFile != null
     var pressed by remember { mutableStateOf(false) }
-    val glow by animateFloatAsState(if (pressed) 1f else 0f, label = "glow")
 
     Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (isRec) StudioAccent2.copy(alpha = 0.22f) else StudioBg2)
+            .background(
+                when {
+                    isRec -> StudioAccent2.copy(alpha = 0.22f)
+                    editMode -> StudioAmber.copy(alpha = 0.10f)
+                    else -> StudioBg2
+                }
+            )
             .border(
                 width = if (pressed) 2.dp else 1.dp,
                 color = when {
                     isRec -> StudioAccent2
                     pressed -> StudioAccent
+                    editMode -> StudioAmber.copy(alpha = 0.5f)
                     hasSample -> StudioAccent.copy(alpha = 0.4f)
                     else -> StudioStroke
                 },
                 shape = RoundedCornerShape(16.dp)
             )
-    ) {
-        // ---- BIG play surface (tap anywhere here to trigger the pad) ----
-        Box(
-            Modifier.fillMaxWidth().weight(1f)
-                .background(
-                    if (pressed) StudioAccent.copy(alpha = 0.18f) else Color.Transparent
+            .pointerInput(index, hasSample, editMode) {
+                detectTapGestures(
+                    onPress = {
+                        if (editMode) { vm.openPadEditor(index) }
+                        else { pressed = true; vm.triggerPad(index); tryAwaitRelease(); pressed = false }
+                    }
                 )
-                .pointerInput(index, hasSample) {
-                    detectTapGestures(
-                        onPress = { pressed = true; vm.triggerPad(index); tryAwaitRelease(); pressed = false }
-                    )
-                }
-        ) {
+            }
+    ) {
+        Box(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween) {
                 Text("${index + 1}", color = StudioMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                if (hasSample) Box(Modifier.size(7.dp).clip(CircleShape).background(StudioAccent))
+                if (editMode) Icon(Icons.Default.Edit, null, tint = StudioAmber, modifier = Modifier.size(15.dp))
+                else if (hasSample) Box(Modifier.size(7.dp).clip(CircleShape).background(StudioAccent))
             }
             Text(
-                if (hasSample) pad.name else "tap pour jouer",
+                when {
+                    hasSample -> pad.name
+                    editMode -> "appuie pour éditer"
+                    else -> "vide"
+                },
                 color = if (hasSample) StudioText else StudioMuted,
-                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.align(Alignment.Center)
             )
-        }
-        // ---- thin action bar at the very bottom ----
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            ActionChip(if (isRec) "■ STOP" else "REC", if (isRec) StudioAccent2 else StudioMuted, Modifier.weight(1f)) {
-                if (isRec) vm.stopRecordPad() else vm.recordPad(index)
+            if (editMode) {
+                Text("EDIT", color = StudioAmber, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp))
             }
-            ActionChip("IMP", StudioMuted, Modifier.weight(1f)) { onImport(index) }
-            ActionChip("EDIT", StudioAccent, Modifier.weight(1f)) { vm.openPadEditor(index) }
         }
     }
 }
@@ -338,8 +377,14 @@ private fun PadEditorDialog(index: Int, state: UiState, vm: SamplerViewModel, on
                 LabeledSlider("Pitch", pad.pitchSemitones.toFloat(), -12f, 12f) {
                     vm.setPadPitch(index, it.toInt())
                 }
+                val isRec = state.recordingPadIndex == index
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip(if (isRec) "■ STOP" else "● REC MIC", if (isRec) StudioAccent2 else StudioSurfaceHi) {
+                        if (isRec) vm.stopRecordPad() else vm.recordPad(index)
+                    }
                     Chip("Importer") { onImport(index) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Chip(if (pad.playMode == PlayMode.ONE_SHOT) "One-Shot" else "Hold") {
                         vm.togglePadMode(index)
                     }

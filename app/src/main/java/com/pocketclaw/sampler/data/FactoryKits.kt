@@ -13,7 +13,8 @@ import java.io.File
  */
 object FactoryKits {
 
-    data class Kit(val id: String, val displayName: String, val dir: String, val padPaths: List<Pair<String, String>>)
+    data class Kit(val id: String, val displayName: String, val dir: String,
+                   val padPaths: List<Pair<String, String>>, val keyboardSample: String, val keyboardRoot: Int)
 
     // 8 pads per kit: (pad display name, asset path relative to factory/)
     private fun std(dir: String, kick: String, snare: String, clap: String, ch: String,
@@ -32,15 +33,18 @@ object FactoryKits {
         Kit("hard-trap", "Hard Trap", "01-hard-trap", std("01-hard-trap",
             "kicks/hard-kick-01.wav", "snares/hard-snare-01.wav", "claps/clap-01.wav",
             "hi-hats/hi-hat-closed-01.wav", "open-hats/open-hat-01.wav",
-            "808s/808-bass-sub.wav", "percs/perc-rimshot.wav", "fx/fx-cymbal.wav")),
+            "808s/808-bass-sub.wav", "percs/perc-rimshot.wav", "fx/fx-cymbal.wav"),
+            "01-hard-trap/808s/808-dist-long.wav", 36),
         Kit("bounce", "Bounce", "02-bounce", std("02-bounce",
             "kicks/bounce-kick-01.wav", "snares/bounce-snare-01.wav", "claps/clap-01.wav",
             "hi-hats/hi-hat-closed-01.wav", "open-hats/open-hat-01.wav",
-            "808s/808-round-long.wav", "percs/perc-high-tom.wav", "fx/fx-cymbal.wav")),
+            "808s/808-round-long.wav", "percs/perc-high-tom.wav", "fx/fx-cymbal.wav"),
+            "02-bounce/808s/808-bass-long.wav", 36),
         Kit("soulful", "Soulful Vintage", "03-soulful-vintage", std("03-soulful-vintage",
             "kicks/vintage-kick-01.wav", "snares/vintage-snare-01.wav", "claps/vintage-clap-01.wav",
             "hi-hats/hi-hat-closed-01.wav", "open-hats/open-hat-01.wav",
-            "808s/808-lofi.wav", "percs/perc-maraca.wav", "fx/fx-cymbal.wav")),
+            "808s/808-lofi.wav", "percs/perc-maraca.wav", "fx/fx-cymbal.wav"),
+            "03-soulful-vintage/808s/808-bass-lofi.wav", 36),
     )
 
     /**
@@ -62,6 +66,16 @@ object FactoryKits {
                     sampleFile = outName
                 }
             }
+        }
+        // keyboard instrument default sample (an 808 bass, pitches nicely)
+        runCatching {
+            val kbName = "${kit.id}_kb_${kit.keyboardSample.substringAfterLast('/')}"
+            val kbFile = File(samplesDir, kbName)
+            context.assets.open("factory/${kit.keyboardSample}").use { input ->
+                kbFile.outputStream().use { input.copyTo(it) }
+            }
+            project.keyboard.sampleFile = kbName
+            project.keyboard.rootNote = kit.keyboardRoot
         }
         return project
     }

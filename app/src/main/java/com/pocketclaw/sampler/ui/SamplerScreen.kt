@@ -25,12 +25,13 @@ import com.pocketclaw.sampler.model.KnobTarget
 @Composable
 fun SamplerScreen(vm: SamplerViewModel, onImport: (target: Int) -> Unit) {
     val state by vm.ui.collectAsState()
+    var showProjects by remember { mutableStateOf(false) }
 
     Column(
         Modifier.fillMaxSize().background(StudioBg).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        TransportBar(state, vm)
+        TransportBar(state, vm) { showProjects = true }
         TrackLanes(state, vm)
         Row(Modifier.fillMaxWidth().weight(1f)) {
             PadGrid(state, vm, onImport, Modifier.fillMaxWidth().fillMaxHeight())
@@ -56,10 +57,14 @@ fun SamplerScreen(vm: SamplerViewModel, onImport: (target: Int) -> Unit) {
     state.editingPad?.let { idx ->
         PadEditorDialog(idx, state, vm, onImport)
     }
+
+    if (showProjects) {
+        ProjectDialog(state, vm) { showProjects = false }
+    }
 }
 
 @Composable
-private fun TransportBar(state: UiState, vm: SamplerViewModel) {
+private fun TransportBar(state: UiState, vm: SamplerViewModel, onOpenProjects: () -> Unit) {
     Surface(color = StudioSurface, shape = RoundedCornerShape(12.dp)) {
         Row(
             Modifier.fillMaxWidth().padding(10.dp),
@@ -81,6 +86,7 @@ private fun TransportBar(state: UiState, vm: SamplerViewModel) {
                 Icon(Icons.Default.Save, "export", tint = StudioAccent)
                 Spacer(Modifier.width(4.dp)); Text("WAV", color = StudioText, fontSize = 12.sp)
             }
+            Chip("Projets") { onOpenProjects() }
             val dev = state.midiDevice
             Text(dev ?: "no MIDI", color = if (dev != null) StudioAccent else Color.Gray, fontSize = 11.sp)
         }
@@ -285,4 +291,43 @@ private fun KeyboardKey(vm: SamplerViewModel, note: Int, white: Boolean, modifie
             })
         }
     ) {}
+}
+
+@Composable
+private fun ProjectDialog(state: UiState, vm: SamplerViewModel, onClose: () -> Unit) {
+    var name by remember { mutableStateOf(state.project.name) }
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = {
+            TextButton(onClick = { vm.saveProject(name); onClose() }) { Text("Enregistrer") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Fermer") } },
+        title = { Text("Projets") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = { Text("Nom du projet") }, singleLine = true
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Nouveau") { vm.newProject("Kit ${state.projectList.size + 1}") }
+                }
+                if (state.projectList.isNotEmpty()) {
+                    Text("Charger :", color = StudioText, fontSize = 12.sp)
+                    state.projectList.forEach { p ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(p, color = StudioText, fontSize = 13.sp,
+                                modifier = Modifier.clickable { vm.loadProject(p); onClose() })
+                            Chip("✕") { vm.deleteProject(p) }
+                        }
+                    }
+                }
+                state.savedMsg?.let { Text(it, color = StudioAccent, fontSize = 11.sp) }
+            }
+        }
+    )
 }

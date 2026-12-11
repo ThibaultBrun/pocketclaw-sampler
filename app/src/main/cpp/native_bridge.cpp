@@ -4,6 +4,7 @@
 #include <vector>
 #include <cmath>
 #include <cstdint>
+#include <algorithm>
 #include "AudioEngine.h"
 #include "WavIo.h"
 
@@ -135,6 +136,50 @@ Java_com_pocketclaw_sampler_audio_NativeAudio_nativeWaveformPeaks(
     }
     env->SetFloatArrayRegion(result, 0, buckets, peaks.data());
     return result;
+}
+
+// Trim leading/trailing near-silence from a WAV in place. `thresh` is a linear
+// amplitude threshold (e.g. 0.02). Returns the new frame count (0 on failure).
+JNIEXPORT jint JNICALL
+Java_com_pocketclaw_sampler_audio_NativeAudio_nativeAutoTrimWav(
+        JNIEnv* env, jobject, jstring jpath, jfloat thresh) {
+    const char* c = env->GetStringUTFChars(jpath, nullptr);
+    std::string path(c);
+    env->ReleaseStringUTFChars(jpath, c);
+    SamplePtr s = loadWav(path);
+    if (!s) return 0;
+    const int fc = s->frameCount();
+    const int ch = s->channels;
+    if (fc <= 0) return 0;
+
+    auto frameAbsMax = [&](int f) {
+        float m = 0.f;
+        for (int k = 0; k < ch; ++k) {
+            float a = std::fabs(s->data[f * ch + k]);
+            if (a > m) m = a;
+        }
+        return m;
+    };
+
+    int start = 0;
+    while (start < fc && frameAbsMax(start) < thresh) ++start;
+    int end = fc - 1;
+    while (end > start && frameAbsMax(end) < thresh) --end;
+    if (start >= end) return 0; // all silence, leave as-is
+
+    // small pre-roll / tail so transients aren't clipped (~5 ms)
+    const int pad = (int)(0.005f * s->sampleRate);
+    start = std::max(0, start - pad);
+    end = std::min(fc - 1, end + pad);
+
+    const int newFrames = end - start + 1;
+    std::vector<float> out(newFrames * ch);
+    for (int f = 0; f < newFrames; ++f)
+        for (int k = 0; k < ch; ++k)
+            out[f * ch + k] = s->data[(start + f) * ch + k];
+
+    writeWav16(path, out.data(), newFrames, ch, s->sampleRate);
+    return newFrames;
 }
 
 } // extern "C"

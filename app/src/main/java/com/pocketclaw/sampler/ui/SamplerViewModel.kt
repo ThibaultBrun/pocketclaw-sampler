@@ -46,7 +46,9 @@ data class UiState(
     val editingPad: Int? = null,
     val waveformPeaks: FloatArray = FloatArray(0),
     val lastMixdownPath: String? = null,
-    val tracks: List<TrackInfo> = emptyList()
+    val tracks: List<TrackInfo> = emptyList(),
+    val projectList: List<String> = emptyList(),
+    val savedMsg: String? = null
 )
 
 data class TrackInfo(val id: Int, val name: String, val muted: Boolean, val solo: Boolean)
@@ -70,6 +72,69 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
         midi.open()
 
         sequencer.onBeat = { b -> _ui.value = _ui.value.copy(currentBeat = b) }
+
+        // Reopen the last project (pads, keyboard, samples) so we don't start
+        // from scratch every launch.
+        store.lastProject()?.let { last -> loadProject(last) }
+        refreshProjectList()
+    }
+
+    // ---------- project management ----------
+
+    /** Loads all of a pad/keyboard sample into the native engine. */
+    private fun reloadSamplesIntoEngine(p: Project) {
+        val dir = store.samplesDir(p.name)
+        p.pads.forEachIndexed { i, pad ->
+            pad.sampleFile?.let { f ->
+                val file = File(dir, f)
+                if (file.exists()) NativeAudio.nativeLoadSample(i, file.absolutePath)
+            }
+        }
+        p.keyboard.sampleFile?.let { f ->
+            val file = File(dir, f)
+            if (file.exists()) NativeAudio.nativeLoadSample(NativeAudio.KEYBOARD_ID, file.absolutePath)
+        }
+    }
+
+    fun saveProject(name: String? = null) {
+        name?.let { newName ->
+            if (newName.isNotBlank() && newName != project.name) {
+                // rename: copy samples dir content under the new name
+                val old = project.name
+                project.name = newName
+                store.samplesDir(newName) // ensure dir exists
+                store.projectDir(old).resolve("samples").copyRecursively(
+                    store.samplesDir(newName), overwrite = true
+                )
+            }
+        }
+        store.save(project)
+        store.rememberLast(project.name)
+        refreshProjectList()
+        _ui.value = _ui.value.copy(project = project.copy(), savedMsg = "Enregistré : ${project.name}")
+    }
+
+    fun loadProject(name: String) {
+        val loaded = store.load(name) ?: return
+        NativeAudio.nativeAllNotesOff()
+        reloadSamplesIntoEngine(loaded)
+        store.rememberLast(name)
+        _ui.value = _ui.value.copy(project = loaded, savedMsg = "Projet : $name")
+    }
+
+    fun newProject(name: String) {
+        val p = Project(name = name.ifBlank { "Kit ${System.currentTimeMillis() % 1000}" })
+        NativeAudio.nativeAllNotesOff()
+        sequencer.clearAll()
+        store.save(p); store.rememberLast(p.name)
+        refreshProjectList()
+        _ui.value = _ui.value.copy(project = p, tracks = emptyList(), savedMsg = "Nouveau : ${p.name}")
+    }
+
+    fun deleteProject(name: String) { store.delete(name); refreshProjectList() }
+
+    private fun refreshProjectList() {
+        _ui.value = _ui.value.copy(projectList = store.list())
     }
 
     // ---------- MIDI routing + learn ----------
@@ -187,6 +252,8 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             recorder.stop()
             pendingPadFile?.let { (index, file) ->
+                // auto-trim leading/trailing silence before loading
+                withContext(Dispatchers.IO) { NativeAudio.nativeAutoTrimWav(file.absolutePath, 0.02f) }
                 NativeAudio.nativeLoadSample(index, file.absolutePath)
                 project.pads[index].sampleFile = file.name
                 store.save(project)
@@ -215,6 +282,7 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             recorder.stop()
             pendingKeyboardFile?.let { file ->
+                withContext(Dispatchers.IO) { NativeAudio.nativeAutoTrimWav(file.absolutePath, 0.02f) }
                 NativeAudio.nativeLoadSample(NativeAudio.KEYBOARD_ID, file.absolutePath)
                 project.keyboard.sampleFile = file.name
                 store.save(project)

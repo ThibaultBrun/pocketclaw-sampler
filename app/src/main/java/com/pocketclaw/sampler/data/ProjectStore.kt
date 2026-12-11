@@ -23,6 +23,7 @@ class ProjectStore(context: Context) {
     fun save(project: Project) {
         val dir = projectDir(project.name)
         File(dir, "project.json").writeText(json.encodeToString(project))
+        rememberLast(project.name)
     }
 
     fun load(name: String): Project? {
@@ -37,6 +38,12 @@ class ProjectStore(context: Context) {
     fun delete(name: String) {
         projectDir(name).deleteRecursively()
     }
+
+    // Remember the last-opened project so the app reopens it on launch.
+    private val lastFile = File(root, ".last")
+    fun rememberLast(name: String) { runCatching { lastFile.writeText(name) } }
+    fun lastProject(): String? =
+        runCatching { lastFile.readText().trim() }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun sanitize(name: String) =
         name.replace(Regex("[^A-Za-z0-9 _-]"), "_").trim().ifBlank { "Untitled" }

@@ -42,6 +42,9 @@ object NativeAudio {
     // waveform peaks for the trim editor
     external fun nativeWaveformPeaks(path: String, buckets: Int): FloatArray
 
+    // auto-trim leading/trailing silence from a recorded WAV (in place)
+    external fun nativeAutoTrimWav(path: String, threshold: Float): Int
+
     // --- convenience ---
 
     fun start(): Boolean = nativeStart()

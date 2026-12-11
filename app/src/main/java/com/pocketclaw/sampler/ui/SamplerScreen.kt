@@ -149,18 +149,24 @@ private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int
             else -> PadIdle
         },
         shape = RoundedCornerShape(14.dp),
-        modifier = modifier.pointerInput(index, hasSample) {
-            detectTapGestures(
-                onPress = { pressed = true; vm.triggerPad(index); tryAwaitRelease(); pressed = false },
-                onLongPress = { vm.startLearn(LearnTarget.Pad(index)) },
-                onDoubleTap = { vm.openPadEditor(index) }
-            )
-        }
+        modifier = modifier
     ) {
         Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceBetween) {
-            Text(pad.name, color = StudioText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            // The trigger zone: only this area plays/edits the pad, so the
+            // MIC/IMP chips below stay independently tappable.
+            Box(
+                Modifier.fillMaxWidth().weight(1f).pointerInput(index, hasSample) {
+                    detectTapGestures(
+                        onPress = { pressed = true; vm.triggerPad(index); tryAwaitRelease(); pressed = false },
+                        onLongPress = { vm.startLearn(LearnTarget.Pad(index)) },
+                        onDoubleTap = { vm.openPadEditor(index) }
+                    )
+                }
+            ) {
+                Text(pad.name, color = StudioText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Chip(if (isRec) "● REC" else "MIC") { if (isRec) vm.stopRecordPad() else vm.recordPad(index) }
+                Chip(if (isRec) "● STOP" else "MIC") { if (isRec) vm.stopRecordPad() else vm.recordPad(index) }
                 Chip("IMP") { onImport(index) }
             }
         }

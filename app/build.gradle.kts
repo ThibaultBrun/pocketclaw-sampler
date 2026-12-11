@@ -55,7 +55,6 @@ android {
     }
     buildFeatures {
         compose = true
-        prefab = true          // consume Oboe prefab package
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"
@@ -82,8 +81,8 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
 
-    // Google Oboe: pro low-latency audio (C++), consumed via prefab
-    implementation("com.google.oboe:oboe:1.9.0")
+    // Oboe is built from source (app/src/main/cpp/third_party/oboe) so it gets
+    // 16 KB page alignment; no Maven artifact needed.
 
     debugImplementation("androidx.compose.ui:ui-tooling")
     implementation("androidx.compose.ui:ui-tooling-preview")

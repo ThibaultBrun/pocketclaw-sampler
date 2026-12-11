@@ -245,10 +245,10 @@ private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int
     var pressed by remember { mutableStateOf(false) }
     val glow by animateFloatAsState(if (pressed) 1f else 0f, label = "glow")
 
-    Box(
+    Column(
         modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (isRec) StudioAccent2.copy(alpha = 0.25f) else StudioBg2)
+            .background(if (isRec) StudioAccent2.copy(alpha = 0.22f) else StudioBg2)
             .border(
                 width = if (pressed) 2.dp else 1.dp,
                 color = when {
@@ -260,29 +260,36 @@ private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int
                 shape = RoundedCornerShape(16.dp)
             )
     ) {
-        // big trigger surface
+        // ---- BIG play surface (tap anywhere here to trigger the pad) ----
         Box(
-            Modifier.fillMaxSize().padding(10.dp).pointerInput(index, hasSample) {
-                detectTapGestures(
-                    onPress = { pressed = true; vm.triggerPad(index); tryAwaitRelease(); pressed = false }
+            Modifier.fillMaxWidth().weight(1f)
+                .background(
+                    if (pressed) StudioAccent.copy(alpha = 0.18f) else Color.Transparent
                 )
-            }
-        ) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("${index + 1}", color = StudioMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    if (hasSample) Box(Modifier.size(7.dp).clip(CircleShape).background(StudioAccent))
+                .pointerInput(index, hasSample) {
+                    detectTapGestures(
+                        onPress = { pressed = true; vm.triggerPad(index); tryAwaitRelease(); pressed = false }
+                    )
                 }
-                Text(pad.name, color = if (hasSample) StudioText else StudioMuted,
-                    fontSize = 12.sp, fontWeight = FontWeight.Medium)
-            }
-        }
-        // action bar (outside trigger gesture so taps are reliable)
-        Row(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .padding(8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            ActionChip(if (isRec) "■" else "●", if (isRec) StudioAccent2 else StudioMuted, Modifier.weight(1f)) {
+            Row(Modifier.fillMaxWidth().padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${index + 1}", color = StudioMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                if (hasSample) Box(Modifier.size(7.dp).clip(CircleShape).background(StudioAccent))
+            }
+            Text(
+                if (hasSample) pad.name else "tap pour jouer",
+                color = if (hasSample) StudioText else StudioMuted,
+                fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        // ---- thin action bar at the very bottom ----
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            ActionChip(if (isRec) "■ STOP" else "REC", if (isRec) StudioAccent2 else StudioMuted, Modifier.weight(1f)) {
                 if (isRec) vm.stopRecordPad() else vm.recordPad(index)
             }
             ActionChip("IMP", StudioMuted, Modifier.weight(1f)) { onImport(index) }
@@ -429,7 +436,15 @@ private fun ProjectDialog(state: UiState, vm: SamplerViewModel, onClose: () -> U
                 OutlinedTextField(value = name, onValueChange = { name = it },
                     label = { Text("Nom du projet") }, singleLine = true)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Chip("Nouveau") { vm.newProject("Kit ${state.projectList.size + 1}") }
+                    Chip("Vide") { vm.newProject("Kit ${state.projectList.size + 1}") }
+                }
+                Text("Kits d'usine (sons inclus) :", color = StudioMuted, fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    vm.factoryKits.forEach { kit ->
+                        Chip(kit.displayName, StudioAccent3.copy(alpha = 0.25f)) {
+                            vm.loadFactoryKit(kit); onClose()
+                        }
+                    }
                 }
                 if (state.projectList.isNotEmpty()) {
                     Text("Charger :", color = StudioMuted, fontSize = 12.sp)

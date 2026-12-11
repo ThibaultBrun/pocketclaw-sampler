@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.pocketclaw.sampler.audio.MicRecorder
 import com.pocketclaw.sampler.audio.NativeAudio
 import com.pocketclaw.sampler.audio.Sequencer
+import com.pocketclaw.sampler.data.FactoryKits
 import com.pocketclaw.sampler.data.ProjectStore
 import com.pocketclaw.sampler.midi.MidiEvent
 import com.pocketclaw.sampler.midi.MidiManager
@@ -73,10 +74,31 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
 
         sequencer.onBeat = { b -> _ui.value = _ui.value.copy(currentBeat = b) }
 
-        // Reopen the last project (pads, keyboard, samples) so we don't start
-        // from scratch every launch.
-        store.lastProject()?.let { last -> loadProject(last) }
+        // Reopen the last project, or install a default factory kit on very
+        // first launch so the user never starts from an empty page.
+        val last = store.lastProject()
+        if (last != null) loadProject(last)
+        else if (store.list().isEmpty()) loadFactoryKit(FactoryKits.kits.first())
         refreshProjectList()
+    }
+
+    // ---------- factory kits / default sounds ----------
+
+    val factoryKits get() = FactoryKits.kits
+
+    fun loadFactoryKit(kit: FactoryKits.Kit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val name = "${kit.displayName}"
+            val p = FactoryKits.install(getApplication(), store, kit, name)
+            store.save(p)
+            NativeAudio.nativeAllNotesOff()
+            reloadSamplesIntoEngine(p)
+            store.rememberLast(name)
+            withContext(Dispatchers.Main) {
+                refreshProjectList()
+                _ui.value = _ui.value.copy(project = p, savedMsg = "Kit chargé : ${kit.displayName}")
+            }
+        }
     }
 
     // ---------- project management ----------

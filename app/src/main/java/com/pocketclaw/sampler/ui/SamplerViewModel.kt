@@ -356,6 +356,25 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
         _ui.value = _ui.value.copy(project = project.copy())
     }
 
+    fun setPadVolume(index: Int, v: Float) {
+        project.pads[index].volume = v.coerceIn(0f, 1f); saveAndPublish()
+    }
+    fun setPadPan(index: Int, v: Float) {
+        project.pads[index].pan = v.coerceIn(-1f, 1f); saveAndPublish()
+    }
+    fun setPadPitch(index: Int, semis: Int) {
+        project.pads[index].pitchSemitones = semis.coerceIn(-12, 12); saveAndPublish()
+    }
+    fun togglePadMode(index: Int) {
+        val p = project.pads[index]
+        p.playMode = if (p.playMode == PlayMode.ONE_SHOT) PlayMode.HOLD else PlayMode.ONE_SHOT
+        saveAndPublish()
+    }
+    private fun saveAndPublish() {
+        store.save(project)
+        _ui.value = _ui.value.copy(project = project.copy())
+    }
+
     // ---------- mixdown export ----------
 
     fun exportMixdown() {

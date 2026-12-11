@@ -81,6 +81,19 @@ Java_com_pocketclaw_sampler_audio_NativeAudio_nativeNoteOff(JNIEnv*, jobject, ji
 }
 
 JNIEXPORT void JNICALL
+Java_com_pocketclaw_sampler_audio_NativeAudio_nativeTriggerKeyStretched(
+        JNIEnv*, jobject, jint note, jint root, jfloat volume,
+        jfloat attackMs, jfloat decayMs, jfloat sustain, jfloat releaseMs) {
+    if (gEngine)
+        gEngine->mixer().triggerKeyStretched(note, root, volume, attackMs, decayMs, sustain, releaseMs);
+}
+
+JNIEXPORT void JNICALL
+Java_com_pocketclaw_sampler_audio_NativeAudio_nativeClearStretchCache(JNIEnv*, jobject) {
+    if (gEngine) gEngine->mixer().clearStretchCache();
+}
+
+JNIEXPORT void JNICALL
 Java_com_pocketclaw_sampler_audio_NativeAudio_nativeAllNotesOff(JNIEnv*, jobject) {
     if (gEngine) gEngine->mixer().allNotesOff();
 }

@@ -37,7 +37,8 @@ data class KeyboardInstrument(
     var decayMs: Float = 0.0f,
     var sustain: Float = 1.0f,           // 0..1 sustain level
     var releaseMs: Float = 40.0f,        // anti-click release tail
-    var volume: Float = 1.0f
+    var volume: Float = 1.0f,
+    var timeStretch: Boolean = false     // true = change pitch, keep length (WSOLA)
 )
 
 /** Which MIDI message a MIDI-Learn binding is waiting to capture. */

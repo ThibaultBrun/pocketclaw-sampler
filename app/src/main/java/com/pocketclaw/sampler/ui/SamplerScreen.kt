@@ -249,8 +249,10 @@ private fun ChromaticKeyboard(vm: SamplerViewModel, onImport: (Int) -> Unit, mod
                 Chip("Oct -") { if (octave > 2) octave-- }
                 Text("C$octave", color = StudioText, fontSize = 11.sp)
                 Chip("Oct +") { if (octave < 7) octave++ }
+                val ts = state.project.keyboard.timeStretch
+                Chip(if (ts) "⏱ Stretch" else "Repitch",
+                    color = if (ts) StudioAccent else Color(0xFF30303C)) { vm.toggleTimeStretch() }
                 Chip("Knob→Atk") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_ATTACK)) }
-                Chip("Knob→Rel") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_RELEASE)) }
             }
             Spacer(Modifier.height(4.dp))
             // white keys as the base row; black keys overlaid on top

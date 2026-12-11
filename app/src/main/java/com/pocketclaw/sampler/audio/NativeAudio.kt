@@ -35,6 +35,13 @@ object NativeAudio {
     external fun nativeNoteOff(noteId: Int)
     external fun nativeAllNotesOff()
 
+    // time-stretch keyboard (pitch without changing length)
+    external fun nativeTriggerKeyStretched(
+        note: Int, root: Int, volume: Float,
+        attackMs: Float, decayMs: Float, sustain: Float, releaseMs: Float
+    )
+    external fun nativeClearStretchCache()
+
     // master capture / mixdown
     external fun nativeStartCapture()
     external fun nativeStopCaptureToWav(path: String): Int

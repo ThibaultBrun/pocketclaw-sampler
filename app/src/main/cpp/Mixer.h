@@ -28,6 +28,13 @@ public:
     void triggerKey(int midiNote, int rootNote, float volume,
                     float attackMs, float decayMs, float sustain, float releaseMs);
 
+    // Trigger a keyboard note with pitch preserved-length (time-stretch), so the
+    // tonality changes but the note duration stays the same. Buffers are cached
+    // per (note-root) offset.
+    void triggerKeyStretched(int midiNote, int rootNote, float volume,
+                             float attackMs, float decayMs, float sustain, float releaseMs);
+    void clearStretchCache();
+
     void noteOff(int noteId);     // release voices matching this logical note id
     void allNotesOff();
 
@@ -51,6 +58,9 @@ private:
 
     std::atomic<bool> capturing_{false};
     std::vector<float> capture_;   // interleaved stereo, guarded by lock_
+
+    // cache of time-stretched keyboard buffers keyed by semitone offset
+    std::unordered_map<int, SamplePtr> stretchCache_;
 
     static constexpr int kKeyboardSampleId = -1;
     // logical note id space: pads 0..7 use 1000+index, keys use midiNote

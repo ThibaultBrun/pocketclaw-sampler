@@ -227,11 +227,25 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
     fun triggerKey(note: Int, velocity: Float = 1f) {
         val kb = project.keyboard
         if (kb.sampleFile == null) return
-        NativeAudio.nativeTriggerKey(
-            note, kb.rootNote, kb.volume * velocity,
-            kb.attackMs, kb.decayMs, kb.sustain, kb.releaseMs
-        )
+        if (kb.timeStretch) {
+            NativeAudio.nativeTriggerKeyStretched(
+                note, kb.rootNote, kb.volume * velocity,
+                kb.attackMs, kb.decayMs, kb.sustain, kb.releaseMs
+            )
+        } else {
+            NativeAudio.nativeTriggerKey(
+                note, kb.rootNote, kb.volume * velocity,
+                kb.attackMs, kb.decayMs, kb.sustain, kb.releaseMs
+            )
+        }
         sequencer.record { triggerKey(note, velocity) }
+    }
+
+    fun toggleTimeStretch() {
+        project.keyboard.timeStretch = !project.keyboard.timeStretch
+        NativeAudio.nativeClearStretchCache()
+        store.save(project)
+        _ui.value = _ui.value.copy(project = project.copy())
     }
 
     fun keyOff(note: Int) = NativeAudio.nativeNoteOff(note)
@@ -284,6 +298,7 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
             pendingKeyboardFile?.let { file ->
                 withContext(Dispatchers.IO) { NativeAudio.nativeAutoTrimWav(file.absolutePath, 0.02f) }
                 NativeAudio.nativeLoadSample(NativeAudio.KEYBOARD_ID, file.absolutePath)
+                NativeAudio.nativeClearStretchCache()
                 project.keyboard.sampleFile = file.name
                 store.save(project)
             }
@@ -304,8 +319,9 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
             // also persist a wav copy so the kit stays self-contained
             val dir = store.samplesDir(project.name)
             val name = "import_${id}_${System.currentTimeMillis()}.wav"
-            if (padIndex == NativeAudio.KEYBOARD_ID) project.keyboard.sampleFile = name
-            else project.pads[padIndex].sampleFile = name
+            if (padIndex == NativeAudio.KEYBOARD_ID) {
+                project.keyboard.sampleFile = name; NativeAudio.nativeClearStretchCache()
+            } else project.pads[padIndex].sampleFile = name
             store.save(project)
             withContext(Dispatchers.Main) { _ui.value = _ui.value.copy(project = project.copy()) }
         }

@@ -14,7 +14,8 @@ add_library(pocketclaw SHARED
         AudioEngine.cpp
         Voice.cpp
         Mixer.cpp
-        WavIo.cpp)
+        WavIo.cpp
+        TimeStretch.cpp)
 
 target_include_directories(pocketclaw PRIVATE ${OBOE_DIR}/include)
 

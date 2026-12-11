@@ -35,6 +35,13 @@ object NativeAudio {
     external fun nativeNoteOff(noteId: Int)
     external fun nativeAllNotesOff()
 
+    // master capture / mixdown
+    external fun nativeStartCapture()
+    external fun nativeStopCaptureToWav(path: String): Int
+
+    // waveform peaks for the trim editor
+    external fun nativeWaveformPeaks(path: String, buckets: Int): FloatArray
+
     // --- convenience ---
 
     fun start(): Boolean = nativeStart()

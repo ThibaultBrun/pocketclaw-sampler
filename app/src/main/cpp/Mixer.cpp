@@ -69,6 +69,22 @@ void Mixer::render(float* out, int frames) {
         if (x > 1.f) x = 1.f; else if (x < -1.f) x = -1.f;
         out[i] = x;
     }
+    if (capturing_) capture_.insert(capture_.end(), out, out + n);
+}
+
+void Mixer::startCapture() {
+    std::lock_guard<std::mutex> g(lock_);
+    capture_.clear();
+    capture_.reserve(engineRate_ * 2 * 60); // ~1 min headroom
+    capturing_ = true;
+}
+
+std::vector<float> Mixer::stopCapture() {
+    std::lock_guard<std::mutex> g(lock_);
+    capturing_ = false;
+    std::vector<float> out;
+    out.swap(capture_);
+    return out;
 }
 
 } // namespace pc

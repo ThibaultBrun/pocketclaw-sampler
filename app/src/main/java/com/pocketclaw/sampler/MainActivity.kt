@@ -9,6 +9,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,7 +37,17 @@ class MainActivity : ComponentActivity() {
             PocketClawTheme {
                 Surface(Modifier.fillMaxSize()) {
                     val vm: SamplerViewModel = viewModel()
-                    SamplerScreen(vm)
+                    // remember which pad (or keyboard) the import targets
+                    var importTarget by remember { mutableStateOf(-999) }
+                    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+                        ActivityResultContracts.GetContent()
+                    ) { uri ->
+                        if (uri != null && importTarget != -999) vm.importSample(importTarget, uri)
+                    }
+                    SamplerScreen(vm) { target ->
+                        importTarget = target
+                        picker.launch("audio/*")
+                    }
                 }
             }
         }

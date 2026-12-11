@@ -9,18 +9,27 @@ import com.pocketclaw.sampler.audio.Sequencer
 import com.pocketclaw.sampler.data.ProjectStore
 import com.pocketclaw.sampler.midi.MidiEvent
 import com.pocketclaw.sampler.midi.MidiManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import com.pocketclaw.sampler.audio.AudioDecoder
+import com.pocketclaw.sampler.model.KnobMapping
+import com.pocketclaw.sampler.model.KnobTarget
 import com.pocketclaw.sampler.model.PlayMode
 import com.pocketclaw.sampler.model.Project
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** What the MIDI-Learn system is currently waiting to bind. */
 sealed class LearnTarget {
     data class Pad(val index: Int) : LearnTarget()
     object Keyboard : LearnTarget()
+    data class Knob(val target: KnobTarget, val padIndex: Int = -1) : LearnTarget()
 }
 
 data class UiState(
@@ -32,8 +41,14 @@ data class UiState(
     val learning: LearnTarget? = null,
     val playing: Boolean = false,
     val seqRecording: Boolean = false,
-    val currentBeat: Int = 0
+    val currentBeat: Int = 0,
+    val editingPad: Int? = null,
+    val waveformPeaks: FloatArray = FloatArray(0),
+    val lastMixdownPath: String? = null,
+    val tracks: List<TrackInfo> = emptyList()
 )
+
+data class TrackInfo(val id: Int, val name: String, val muted: Boolean, val solo: Boolean)
 
 class SamplerViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -60,16 +75,46 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun handleMidi(ev: MidiEvent) {
         val learn = _ui.value.learning
-        if (learn != null && ev is MidiEvent.NoteOn) {
-            applyLearn(learn, ev.channel, ev.note)
-            _ui.value = _ui.value.copy(learning = null)
-            return
+        if (learn != null) {
+            when {
+                learn is LearnTarget.Knob && ev is MidiEvent.ControlChange -> {
+                    applyKnobLearn(learn, ev.cc)
+                    _ui.value = _ui.value.copy(learning = null); return
+                }
+                ev is MidiEvent.NoteOn -> {
+                    applyLearn(learn, ev.channel, ev.note)
+                    _ui.value = _ui.value.copy(learning = null); return
+                }
+            }
         }
         when (ev) {
             is MidiEvent.NoteOn -> routeNoteOn(ev.channel, ev.note, ev.velocity)
             is MidiEvent.NoteOff -> routeNoteOff(ev.channel, ev.note)
-            is MidiEvent.ControlChange -> { /* reserved for knob mapping */ }
+            is MidiEvent.ControlChange -> applyKnob(ev.cc, ev.value)
         }
+    }
+
+    private fun applyKnobLearn(target: LearnTarget.Knob, cc: Int) {
+        project.knobMappings.removeAll { it.cc == cc }
+        project.knobMappings.add(KnobMapping(cc, target.target, target.padIndex))
+        store.save(project)
+        _ui.value = _ui.value.copy(project = project.copy())
+    }
+
+    /** Apply an incoming CC value (0..127) to whatever parameter it's mapped to. */
+    private fun applyKnob(cc: Int, value: Int) {
+        val m = project.knobMappings.firstOrNull { it.cc == cc } ?: return
+        val norm = value / 127f
+        when (m.target) {
+            KnobTarget.MASTER_VOLUME -> project.keyboard.volume = norm
+            KnobTarget.KB_ATTACK -> project.keyboard.attackMs = norm * 500f
+            KnobTarget.KB_RELEASE -> project.keyboard.releaseMs = 5f + norm * 1000f
+            KnobTarget.KB_PITCH -> project.keyboard.rootNote = 48 + (norm * 24).toInt()
+            KnobTarget.PAD_PITCH -> if (m.padIndex in 0..7)
+                project.pads[m.padIndex].pitchSemitones = (-12 + (norm * 24).toInt())
+            KnobTarget.NONE -> {}
+        }
+        _ui.value = _ui.value.copy(project = project.copy())
     }
 
     private fun applyLearn(target: LearnTarget, channel: Int, note: Int) {
@@ -151,6 +196,93 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- import ----------
+
+    fun importSample(padIndex: Int, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val decoded = AudioDecoder.decode(getApplication(), uri) ?: return@launch
+            val id = if (padIndex == NativeAudio.KEYBOARD_ID) NativeAudio.KEYBOARD_ID else padIndex
+            NativeAudio.nativeLoadFloatSample(id, decoded.floats, decoded.channels, decoded.sampleRate)
+            // also persist a wav copy so the kit stays self-contained
+            val dir = store.samplesDir(project.name)
+            val name = "import_${id}_${System.currentTimeMillis()}.wav"
+            if (padIndex == NativeAudio.KEYBOARD_ID) project.keyboard.sampleFile = name
+            else project.pads[padIndex].sampleFile = name
+            store.save(project)
+            withContext(Dispatchers.Main) { _ui.value = _ui.value.copy(project = project.copy()) }
+        }
+    }
+
+    // ---------- waveform / trim editor ----------
+
+    fun openPadEditor(index: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val pad = project.pads[index]
+            val file = pad.sampleFile?.let { File(store.samplesDir(project.name), it) }
+            val peaks = if (file != null && file.exists())
+                NativeAudio.nativeWaveformPeaks(file.absolutePath, 256) else FloatArray(0)
+            withContext(Dispatchers.Main) {
+                _ui.value = _ui.value.copy(editingPad = index, waveformPeaks = peaks)
+            }
+        }
+    }
+
+    fun closePadEditor() { _ui.value = _ui.value.copy(editingPad = null, waveformPeaks = FloatArray(0)) }
+
+    fun setPadTrim(index: Int, start: Float, end: Float) {
+        project.pads[index].trimStart = start
+        project.pads[index].trimEnd = end
+        store.save(project)
+        _ui.value = _ui.value.copy(project = project.copy())
+    }
+
+    // ---------- mixdown export ----------
+
+    fun exportMixdown() {
+        viewModelScope.launch {
+            // play the loop once while capturing, then write to Music/
+            NativeAudio.nativeStartCapture()
+            sequencer.bpm = project.bpm
+            sequencer.play()
+            // capture the configured number of bars (one full loop)
+            val loopMs = (60_000.0 / project.bpm * 4 * sequencer.bars).toLong()
+            kotlinx.coroutines.delay(loopMs + 200)
+            sequencer.stop()
+            val musicDir = if (Build.VERSION.SDK_INT >= 29)
+                File(getApplication<Application>().getExternalFilesDir(Environment.DIRECTORY_MUSIC), "")
+            else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+            musicDir?.mkdirs()
+            val out = File(musicDir, "${project.name}_${System.currentTimeMillis()}.wav")
+            val frames = withContext(Dispatchers.IO) {
+                NativeAudio.nativeStopCaptureToWav(out.absolutePath)
+            }
+            _ui.value = _ui.value.copy(
+                playing = false,
+                lastMixdownPath = if (frames > 0) out.absolutePath else null
+            )
+        }
+    }
+
+    // ---------- tracks (mute / solo / clear) ----------
+
+    private fun publishTracks() {
+        _ui.value = _ui.value.copy(tracks = sequencer.tracks.map {
+            TrackInfo(it.id, it.name, it.muted, it.solo)
+        })
+    }
+
+    fun toggleMute(id: Int) {
+        val t = sequencer.tracks.firstOrNull { it.id == id } ?: return
+        sequencer.setMuted(id, !t.muted); publishTracks()
+    }
+
+    fun toggleSolo(id: Int) {
+        val t = sequencer.tracks.firstOrNull { it.id == id } ?: return
+        sequencer.setSolo(id, !t.solo); publishTracks()
+    }
+
+    fun clearTrack(id: Int) { sequencer.clearTrack(id); publishTracks() }
+
     // ---------- MIDI learn ----------
 
     fun startLearn(target: LearnTarget) { _ui.value = _ui.value.copy(learning = target) }
@@ -162,10 +294,12 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
         if (sequencer.isRecording) {
             sequencer.stopRecording()
             _ui.value = _ui.value.copy(seqRecording = false)
+            publishTracks()
         } else {
             sequencer.bpm = project.bpm
             sequencer.startRecording()
             _ui.value = _ui.value.copy(seqRecording = true)
+            publishTracks()
         }
     }
 

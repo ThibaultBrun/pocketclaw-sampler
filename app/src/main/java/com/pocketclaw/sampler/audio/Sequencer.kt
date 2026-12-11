@@ -9,9 +9,17 @@ import kotlinx.coroutines.launch
 /** A recorded performance event (pad hit or key note), timestamped in ms. */
 data class SeqEvent(val timeMs: Long, val action: () -> Unit)
 
+/** One loop lane: an independent overdub layer with mute/solo. */
+class Track(val id: Int) {
+    val events = mutableListOf<SeqEvent>()
+    var muted = false
+    var solo = false
+    var name = "Track ${id + 1}"
+}
+
 /**
- * Loop recorder + transport. Records live triggers against a bar grid, then
- * loops them in time. Quantization snaps events to the nearest 1/16 step.
+ * Multi-track loop recorder + transport. Each new recording pass creates/overdubs
+ * a lane. Lanes support mute/solo. Quantization snaps events to the nearest 1/16.
  */
 class Sequencer(private val scope: CoroutineScope) {
 
@@ -23,34 +31,50 @@ class Sequencer(private val scope: CoroutineScope) {
     var onBeat: ((beat: Int) -> Unit)? = null
     var onMetronome: ((accent: Boolean) -> Unit)? = null
 
-    private val events = mutableListOf<SeqEvent>()
+    val tracks = mutableListOf<Track>()
+    private var activeTrack: Track? = null
     private var recording = false
     private var playJob: Job? = null
     private var loopStartMs = 0L
+    private var nextTrackId = 0
 
     val isPlaying get() = playJob?.isActive == true
     val isRecording get() = recording
 
-    private fun stepMs(): Double = 60_000.0 / bpm / 4.0          // 1/16 note
+    private fun stepMs(): Double = 60_000.0 / bpm / 4.0
     private fun loopLenMs(): Long = (60_000.0 / bpm * 4 * bars).toLong()
 
     fun startRecording() {
-        events.clear()
+        val t = Track(nextTrackId++)
+        tracks.add(t)
+        activeTrack = t
         recording = true
         loopStartMs = System.currentTimeMillis()
     }
 
     fun record(action: () -> Unit) {
         if (!recording) return
-        var t = System.currentTimeMillis() - loopStartMs
+        val t = activeTrack ?: return
+        var tm = System.currentTimeMillis() - loopStartMs
         if (quantize) {
             val step = stepMs()
-            t = (Math.round(t / step) * step).toLong()
+            tm = (Math.round(tm / step) * step).toLong()
         }
-        events.add(SeqEvent(t % loopLenMs(), action))
+        t.events.add(SeqEvent(tm % loopLenMs(), action))
     }
 
-    fun stopRecording() { recording = false }
+    fun stopRecording() { recording = false; activeTrack = null }
+
+    fun setMuted(id: Int, muted: Boolean) { tracks.firstOrNull { it.id == id }?.muted = muted }
+    fun setSolo(id: Int, solo: Boolean) { tracks.firstOrNull { it.id == id }?.solo = solo }
+    fun clearTrack(id: Int) { tracks.removeAll { it.id == id } }
+    fun clearAll() { tracks.clear() }
+
+    private fun audibleTracks(): List<Track> {
+        val soloed = tracks.filter { it.solo }
+        val pool = if (soloed.isNotEmpty()) soloed else tracks
+        return pool.filter { !it.muted }
+    }
 
     fun play() {
         stop()
@@ -59,8 +83,8 @@ class Sequencer(private val scope: CoroutineScope) {
             val beatMs = 60_000L / bpm
             while (isActive) {
                 val start = System.currentTimeMillis()
-                // schedule a full loop pass
-                val sorted = events.sortedBy { it.timeMs }
+                // merge audible lanes into one sorted timeline for this pass
+                val merged = audibleTracks().flatMap { it.events }.sortedBy { it.timeMs }
                 var idx = 0
                 var beat = 0
                 var nextBeat = 0L
@@ -72,8 +96,8 @@ class Sequencer(private val scope: CoroutineScope) {
                         if (metronomeOn) onMetronome?.invoke(beat % 4 == 0)
                         beat++; nextBeat += beatMs
                     }
-                    while (idx < sorted.size && sorted[idx].timeMs <= now) {
-                        sorted[idx].action(); idx++
+                    while (idx < merged.size && merged[idx].timeMs <= now) {
+                        merged[idx].action(); idx++
                     }
                     delay(2)
                 }

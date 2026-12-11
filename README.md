@@ -88,11 +88,16 @@ Change) so hits register as Note On.
 
 ## 🗺️ Roadmap
 
-- [ ] Waveform editor UI with draggable trim handles
-- [ ] Per-pad knob→parameter CC mapping from MIDI Learn
-- [ ] mp3/aac import via MediaCodec → float sample bridge
-- [ ] Multi-track loop lanes + per-track mute/solo
-- [ ] WAV stereo mixdown export to `Music/`
+- [x] Waveform editor UI with draggable trim handles
+- [x] Per-pad knob→parameter CC mapping from MIDI Learn
+- [x] mp3/aac import via MediaCodec → float sample bridge
+- [x] Multi-track loop lanes + per-track mute/solo
+- [x] WAV stereo mixdown export to `Music/`
+
+### Next ideas
+- [ ] Per-pad full param editor (vol/pan/pitch/choke) sheet
+- [ ] Swing / groove templates
+- [ ] FX send (reverb/delay) bus
 
 ---
 

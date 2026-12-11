@@ -34,6 +34,12 @@ public:
     // Audio-thread entry: fill `out` with `frames` stereo frames.
     void render(float* out, int frames);
 
+    // --- master capture (bounce the live mix to disk) ---
+    void startCapture();
+    // Stops capture and returns the captured interleaved stereo frames.
+    std::vector<float> stopCapture();
+    bool isCapturing() const { return capturing_; }
+
 private:
     Voice* allocVoice();
     void chokeGroup(int group, int exceptNoteId);
@@ -42,6 +48,9 @@ private:
     std::unordered_map<int, SamplePtr> samples_;   // id -> sample
     std::mutex lock_;
     int engineRate_ = 48000;
+
+    std::atomic<bool> capturing_{false};
+    std::vector<float> capture_;   // interleaved stereo, guarded by lock_
 
     static constexpr int kKeyboardSampleId = -1;
     // logical note id space: pads 0..7 use 1000+index, keys use midiNote

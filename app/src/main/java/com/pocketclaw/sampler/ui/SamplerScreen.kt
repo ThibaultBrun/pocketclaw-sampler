@@ -3,6 +3,8 @@ package com.pocketclaw.sampler.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -10,45 +12,48 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pocketclaw.sampler.audio.NativeAudio
+import com.pocketclaw.sampler.model.KnobTarget
 
-/** Top-level studio screen: transport + pads + chromatic keyboard. */
+/** Top-level studio screen. [onImport] launches the file picker for a target. */
 @Composable
-fun SamplerScreen(vm: SamplerViewModel) {
+fun SamplerScreen(vm: SamplerViewModel, onImport: (target: Int) -> Unit) {
     val state by vm.ui.collectAsState()
 
     Column(
-        Modifier
-            .fillMaxSize()
-            .background(StudioBg)
-            .padding(10.dp),
+        Modifier.fillMaxSize().background(StudioBg).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         TransportBar(state, vm)
-        Row(
-            Modifier.fillMaxWidth().weight(1f),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            PadGrid(state, vm, Modifier.weight(1f).fillMaxHeight())
-            Spacer(Modifier.width(2.dp))
+        TrackLanes(state, vm)
+        Row(Modifier.fillMaxWidth().weight(1f)) {
+            PadGrid(state, vm, onImport, Modifier.fillMaxWidth().fillMaxHeight())
         }
-        ChromaticKeyboard(vm, Modifier.fillMaxWidth().height(120.dp))
+        ChromaticKeyboard(vm, onImport, Modifier.fillMaxWidth().height(110.dp))
     }
 
-    if (state.learning != null) {
-        AlertDialog(
+    when (val learn = state.learning) {
+        null -> {}
+        else -> AlertDialog(
             onDismissRequest = { vm.cancelLearn() },
-            confirmButton = {
-                TextButton(onClick = { vm.cancelLearn() }) { Text("Annuler") }
-            },
+            confirmButton = { TextButton(onClick = { vm.cancelLearn() }) { Text("Annuler") } },
             title = { Text("MIDI Learn") },
-            text = { Text("Appuie sur un pad ou une touche de ton Akai MPK Mini…") }
+            text = {
+                Text(
+                    if (learn is LearnTarget.Knob) "Tourne un potard de ton Akai MPK Mini…"
+                    else "Appuie sur un pad ou une touche de ton Akai MPK Mini…"
+                )
+            }
         )
+    }
+
+    state.editingPad?.let { idx ->
+        PadEditorDialog(idx, state, vm, onImport)
     }
 }
 
@@ -56,47 +61,70 @@ fun SamplerScreen(vm: SamplerViewModel) {
 private fun TransportBar(state: UiState, vm: SamplerViewModel) {
     Surface(color = StudioSurface, shape = RoundedCornerShape(12.dp)) {
         Row(
-            Modifier.fillMaxWidth().padding(12.dp),
+            Modifier.fillMaxWidth().padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(onClick = { vm.togglePlay() }) {
-                Icon(
-                    if (state.playing) Icons.Default.Stop else Icons.Default.PlayArrow,
-                    "play", tint = StudioAccent
-                )
+                Icon(if (state.playing) Icons.Default.Stop else Icons.Default.PlayArrow,
+                    "play", tint = StudioAccent)
             }
             IconButton(onClick = { vm.toggleRecordSequence() }) {
-                Icon(
-                    Icons.Default.FiberManualRecord, "rec",
-                    tint = if (state.seqRecording) StudioAccent2 else StudioText
-                )
+                Icon(Icons.Default.FiberManualRecord, "rec",
+                    tint = if (state.seqRecording) StudioAccent2 else StudioText)
             }
-            Text("${state.project.bpm} BPM", color = StudioText, fontWeight = FontWeight.Bold)
-            Slider(
-                value = state.project.bpm.toFloat(),
-                onValueChange = { vm.setBpm(it.toInt()) },
-                valueRange = 60f..200f,
-                modifier = Modifier.weight(1f)
-            )
+            Text("${state.project.bpm}", color = StudioText, fontWeight = FontWeight.Bold)
+            Slider(value = state.project.bpm.toFloat(), onValueChange = { vm.setBpm(it.toInt()) },
+                valueRange = 60f..200f, modifier = Modifier.weight(1f))
+            TextButton(onClick = { vm.exportMixdown() }) {
+                Icon(Icons.Default.Save, "export", tint = StudioAccent)
+                Spacer(Modifier.width(4.dp)); Text("WAV", color = StudioText, fontSize = 12.sp)
+            }
             val dev = state.midiDevice
-            Text(
-                dev ?: "Pas de MIDI",
-                color = if (dev != null) StudioAccent else Color.Gray,
-                fontSize = 12.sp
-            )
+            Text(dev ?: "no MIDI", color = if (dev != null) StudioAccent else Color.Gray, fontSize = 11.sp)
+        }
+    }
+    if (state.lastMixdownPath != null) {
+        Text("Exporté : ${state.lastMixdownPath}", color = StudioAccent, fontSize = 10.sp)
+    }
+}
+
+@Composable
+private fun TrackLanes(state: UiState, vm: SamplerViewModel) {
+    if (state.tracks.isEmpty()) return
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(state.tracks) { t ->
+            Surface(color = StudioSurface, shape = RoundedCornerShape(8.dp)) {
+                Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(t.name, color = StudioText, fontSize = 11.sp)
+                    Spacer(Modifier.width(6.dp))
+                    MiniToggle("M", t.muted, StudioAccent2) { vm.toggleMute(t.id) }
+                    MiniToggle("S", t.solo, StudioAccent) { vm.toggleSolo(t.id) }
+                    MiniToggle("✕", false, Color.Gray) { vm.clearTrack(t.id) }
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun PadGrid(state: UiState, vm: SamplerViewModel, modifier: Modifier) {
+private fun MiniToggle(label: String, on: Boolean, onColor: Color, onClick: () -> Unit) {
+    Surface(
+        color = if (on) onColor else Color(0xFF30303C),
+        shape = RoundedCornerShape(6.dp),
+        modifier = Modifier.padding(horizontal = 2.dp)
+            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+    ) {
+        Text(label, color = if (on) Color.Black else StudioText, fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+    }
+}
+
+@Composable
+private fun PadGrid(state: UiState, vm: SamplerViewModel, onImport: (Int) -> Unit, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (row in 0 until 2) {
-            Row(
-                Modifier.fillMaxWidth().weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (col in 0 until 4) {
                     val idx = row * 4 + col
                     Pad(idx, state, vm, Modifier.weight(1f).fillMaxHeight())
@@ -123,62 +151,82 @@ private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, modifier: Modi
         shape = RoundedCornerShape(14.dp),
         modifier = modifier.pointerInput(index, hasSample) {
             detectTapGestures(
-                onPress = {
-                    pressed = true
-                    vm.triggerPad(index)
-                    tryAwaitRelease()
-                    pressed = false
-                },
-                onLongPress = { vm.startLearn(LearnTarget.Pad(index)) }
+                onPress = { pressed = true; vm.triggerPad(index); tryAwaitRelease(); pressed = false },
+                onLongPress = { vm.startLearn(LearnTarget.Pad(index)) },
+                onDoubleTap = { vm.openPadEditor(index) }
             )
         }
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(8.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
+        Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Text(pad.name, color = StudioText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                AssistChipTiny(if (isRec) "● REC" else "REC MIC") {
-                    if (isRec) vm.stopRecordPad() else vm.recordPad(index)
-                }
+                Chip(if (isRec) "● REC" else "MIC") { if (isRec) vm.stopRecordPad() else vm.recordPad(index) }
+                Chip("IMP") { onImport(index) }
             }
         }
     }
 }
 
 @Composable
-private fun AssistChipTiny(label: String, onClick: () -> Unit) {
-    Surface(
-        color = Color(0xFF30303C),
-        shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
-    ) {
+private fun Chip(label: String, onClick: () -> Unit) {
+    Surface(color = Color(0xFF30303C), shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }) {
         Text(label, color = StudioText, fontSize = 10.sp,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
     }
 }
 
-/** Simple one-octave chromatic keyboard (C..B) that triggers the kb instrument. */
 @Composable
-private fun ChromaticKeyboard(vm: SamplerViewModel, modifier: Modifier) {
-    val base = 60 // C4
+private fun PadEditorDialog(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int) -> Unit) {
+    val pad = state.project.pads[index]
+    AlertDialog(
+        onDismissRequest = { vm.closePadEditor() },
+        confirmButton = { TextButton(onClick = { vm.closePadEditor() }) { Text("OK") } },
+        title = { Text(pad.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                WaveformEditor(
+                    peaks = state.waveformPeaks,
+                    trimStart = pad.trimStart,
+                    trimEnd = pad.trimEnd,
+                    onTrimChange = { s, e -> vm.setPadTrim(index, s, e) }
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Chip("Importer") { onImport(index) }
+                    Chip("Knob→Pitch") { vm.startLearn(LearnTarget.Knob(KnobTarget.PAD_PITCH, index)) }
+                }
+            }
+        }
+    )
+}
+
+/** One-octave chromatic keyboard that triggers the kb instrument. */
+@Composable
+private fun ChromaticKeyboard(vm: SamplerViewModel, onImport: (Int) -> Unit, modifier: Modifier) {
+    val base = 60
     val whites = listOf(0, 2, 4, 5, 7, 9, 11, 12)
     Surface(color = StudioSurface, shape = RoundedCornerShape(12.dp), modifier = modifier) {
-        Row(Modifier.fillMaxSize().padding(6.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            whites.forEach { semis ->
-                val note = base + semis
-                var down by remember { mutableStateOf(false) }
-                Surface(
-                    color = if (down) PadActive else Color(0xFFEDEDED),
-                    shape = RoundedCornerShape(6.dp),
-                    modifier = Modifier.weight(1f).fillMaxHeight().pointerInput(note) {
-                        detectTapGestures(onPress = {
-                            down = true; vm.triggerKey(note)
-                            tryAwaitRelease(); vm.keyOff(note); down = false
-                        })
-                    }
-                ) {}
+        Column(Modifier.fillMaxSize().padding(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Chip("IMP clavier") { onImport(NativeAudio.KEYBOARD_ID) }
+                Chip("Knob→Attack") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_ATTACK)) }
+                Chip("Knob→Release") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_RELEASE)) }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                whites.forEach { semis ->
+                    val note = base + semis
+                    var down by remember { mutableStateOf(false) }
+                    Surface(
+                        color = if (down) PadActive else Color(0xFFEDEDED),
+                        shape = RoundedCornerShape(6.dp),
+                        modifier = Modifier.weight(1f).fillMaxHeight().pointerInput(note) {
+                            detectTapGestures(onPress = {
+                                down = true; vm.triggerKey(note); tryAwaitRelease(); vm.keyOff(note); down = false
+                            })
+                        }
+                    ) {}
+                }
             }
         }
     }

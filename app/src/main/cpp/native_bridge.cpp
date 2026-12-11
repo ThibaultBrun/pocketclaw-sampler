@@ -1,6 +1,9 @@
 #include <jni.h>
 #include <string>
 #include <memory>
+#include <vector>
+#include <cmath>
+#include <cstdint>
 #include "AudioEngine.h"
 #include "WavIo.h"
 
@@ -79,6 +82,59 @@ Java_com_pocketclaw_sampler_audio_NativeAudio_nativeNoteOff(JNIEnv*, jobject, ji
 JNIEXPORT void JNICALL
 Java_com_pocketclaw_sampler_audio_NativeAudio_nativeAllNotesOff(JNIEnv*, jobject) {
     if (gEngine) gEngine->mixer().allNotesOff();
+}
+
+// ---- master capture / mixdown export ----
+
+JNIEXPORT void JNICALL
+Java_com_pocketclaw_sampler_audio_NativeAudio_nativeStartCapture(JNIEnv*, jobject) {
+    if (gEngine) gEngine->mixer().startCapture();
+}
+
+// Stops capture, writes a stereo 16-bit WAV to `path`. Returns frame count.
+JNIEXPORT jint JNICALL
+Java_com_pocketclaw_sampler_audio_NativeAudio_nativeStopCaptureToWav(
+        JNIEnv* env, jobject, jstring jpath) {
+    if (!gEngine) return 0;
+    std::vector<float> buf = gEngine->mixer().stopCapture();
+    const int frames = (int)(buf.size() / 2);
+    if (frames <= 0) return 0;
+    const char* c = env->GetStringUTFChars(jpath, nullptr);
+    std::string path(c);
+    env->ReleaseStringUTFChars(jpath, c);
+    writeWav16(path, buf.data(), frames, 2, gEngine->sampleRate());
+    return frames;
+}
+
+// ---- waveform peaks for the trim editor ----
+// Reads a WAV and returns `buckets` min/max abs-peak values (0..1) as a
+// float[] of length `buckets` (downsampled envelope).
+JNIEXPORT jfloatArray JNICALL
+Java_com_pocketclaw_sampler_audio_NativeAudio_nativeWaveformPeaks(
+        JNIEnv* env, jobject, jstring jpath, jint buckets) {
+    jfloatArray result = env->NewFloatArray(buckets);
+    const char* c = env->GetStringUTFChars(jpath, nullptr);
+    std::string path(c);
+    env->ReleaseStringUTFChars(jpath, c);
+    SamplePtr s = loadWav(path);
+    if (!s || buckets <= 0) return result;
+    std::vector<float> peaks(buckets, 0.f);
+    const int fc = s->frameCount();
+    if (fc <= 0) { env->SetFloatArrayRegion(result, 0, buckets, peaks.data()); return result; }
+    for (int b = 0; b < buckets; ++b) {
+        const int start = (int)((int64_t)b * fc / buckets);
+        const int end = (int)((int64_t)(b + 1) * fc / buckets);
+        float mx = 0.f;
+        for (int f = start; f < end && f < fc; ++f) {
+            for (int ch = 0; ch < s->channels; ++ch) {
+                float a = std::fabs(s->data[f * s->channels + ch]);
+                if (a > mx) mx = a;
+            }
+        }
+        peaks[b] = mx;
+    }
+    env->SetFloatArrayRegion(result, 0, buckets, peaks.data());
+    return result;
 }
 
 } // extern "C"

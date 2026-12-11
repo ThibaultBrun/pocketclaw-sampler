@@ -48,6 +48,17 @@ data class MidiBinding(
     var cc: Int = -1                     // for knob assignments
 )
 
+/** Parameters a knob (CC) can be mapped to. */
+enum class KnobTarget { NONE, MASTER_VOLUME, KB_ATTACK, KB_RELEASE, KB_PITCH, PAD_PITCH }
+
+/** A learned CC -> parameter mapping. */
+@Serializable
+data class KnobMapping(
+    var cc: Int = -1,
+    var target: KnobTarget = KnobTarget.NONE,
+    var padIndex: Int = -1               // when target is per-pad
+)
+
 /** A full saved project / kit. */
 @Serializable
 data class Project(
@@ -55,5 +66,6 @@ data class Project(
     var bpm: Int = 120,
     val pads: MutableList<Pad> = MutableList(8) { Pad(it) },
     var keyboard: KeyboardInstrument = KeyboardInstrument(),
+    val knobMappings: MutableList<KnobMapping> = mutableListOf(),
     var version: Int = 1
 )

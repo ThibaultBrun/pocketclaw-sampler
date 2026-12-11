@@ -195,4 +195,32 @@ Java_com_pocketclaw_sampler_audio_NativeAudio_nativeAutoTrimWav(
     return newFrames;
 }
 
+// Normalise a WAV to a target loudness so all samples sit at the same level.
+// targetRms is a linear RMS target (e.g. 0.2 ~ -14 dBFS). We scale by
+// target/currentRms, then clamp the gain so the peak never exceeds 0.98
+// (prevents clipping on transient-heavy material).
+JNIEXPORT jboolean JNICALL
+Java_com_pocketclaw_sampler_audio_NativeAudio_nativeNormalizeWav(
+        JNIEnv* env, jobject, jstring jpath, jfloat targetRms) {
+    const char* c = env->GetStringUTFChars(jpath, nullptr);
+    std::string path(c);
+    env->ReleaseStringUTFChars(jpath, c);
+    SamplePtr s = loadWav(path);
+    if (!s || s->data.empty()) return JNI_FALSE;
+
+    double sumSq = 0.0;
+    float peak = 0.f;
+    for (float v : s->data) { sumSq += (double)v * v; float a = std::fabs(v); if (a > peak) peak = a; }
+    const double rms = std::sqrt(sumSq / s->data.size());
+    if (rms < 1e-6 || peak < 1e-6) return JNI_FALSE;   // silence
+
+    float gain = (float)(targetRms / rms);
+    // don't let the peak clip
+    if (peak * gain > 0.98f) gain = 0.98f / peak;
+
+    for (float& v : s->data) v *= gain;
+    writeWav16(path, s->data.data(), s->frameCount(), s->channels, s->sampleRate);
+    return JNI_TRUE;
+}
+
 } // extern "C"

@@ -52,6 +52,9 @@ object NativeAudio {
     // auto-trim leading/trailing silence from a recorded WAV (in place)
     external fun nativeAutoTrimWav(path: String, threshold: Float): Int
 
+    // normalise loudness so all samples sit at the same level (RMS target)
+    external fun nativeNormalizeWav(path: String, targetRms: Float): Boolean
+
     // --- convenience ---
 
     fun start(): Boolean = nativeStart()

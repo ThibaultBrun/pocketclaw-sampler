@@ -267,7 +267,10 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
             recorder.stop()
             pendingPadFile?.let { (index, file) ->
                 // auto-trim leading/trailing silence before loading
-                withContext(Dispatchers.IO) { NativeAudio.nativeAutoTrimWav(file.absolutePath, 0.02f) }
+                withContext(Dispatchers.IO) {
+                    NativeAudio.nativeAutoTrimWav(file.absolutePath, 0.02f)
+                    NativeAudio.nativeNormalizeWav(file.absolutePath, 0.2f) // ~-14 dBFS
+                }
                 NativeAudio.nativeLoadSample(index, file.absolutePath)
                 project.pads[index].sampleFile = file.name
                 store.save(project)
@@ -296,7 +299,10 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             recorder.stop()
             pendingKeyboardFile?.let { file ->
-                withContext(Dispatchers.IO) { NativeAudio.nativeAutoTrimWav(file.absolutePath, 0.02f) }
+                withContext(Dispatchers.IO) {
+                    NativeAudio.nativeAutoTrimWav(file.absolutePath, 0.02f)
+                    NativeAudio.nativeNormalizeWav(file.absolutePath, 0.2f)
+                }
                 NativeAudio.nativeLoadSample(NativeAudio.KEYBOARD_ID, file.absolutePath)
                 NativeAudio.nativeClearStretchCache()
                 project.keyboard.sampleFile = file.name

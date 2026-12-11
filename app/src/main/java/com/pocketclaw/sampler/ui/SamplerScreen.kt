@@ -1,6 +1,7 @@
 package com.pocketclaw.sampler.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -112,11 +113,10 @@ private fun MiniToggle(label: String, on: Boolean, onColor: Color, onClick: () -
     Surface(
         color = if (on) onColor else Color(0xFF30303C),
         shape = RoundedCornerShape(6.dp),
-        modifier = Modifier.padding(horizontal = 2.dp)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+        modifier = Modifier.padding(horizontal = 2.dp).clickable { onClick() }
     ) {
         Text(label, color = if (on) Color.Black else StudioText, fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
     }
 }
 
@@ -165,8 +165,11 @@ private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int
             ) {
                 Text(pad.name, color = StudioText, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Chip(if (isRec) "● STOP" else "MIC") { if (isRec) vm.stopRecordPad() else vm.recordPad(index) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Chip(
+                    if (isRec) "■ STOP" else "MIC",
+                    color = if (isRec) StudioAccent2 else Color(0xFF30303C)
+                ) { if (isRec) vm.stopRecordPad() else vm.recordPad(index) }
                 Chip("IMP") { onImport(index) }
             }
         }
@@ -174,11 +177,16 @@ private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int
 }
 
 @Composable
-private fun Chip(label: String, onClick: () -> Unit) {
-    Surface(color = Color(0xFF30303C), shape = RoundedCornerShape(8.dp),
-        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }) {
-        Text(label, color = StudioText, fontSize = 10.sp,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+private fun Chip(label: String, color: Color = Color(0xFF30303C), onClick: () -> Unit) {
+    // Real clickable surface with ripple; reliable hit testing, won't be eaten
+    // by a parent gesture detector.
+    Surface(
+        color = color,
+        shape = RoundedCornerShape(8.dp),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Text(label, color = StudioText, fontSize = 11.sp,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
     }
 }
 

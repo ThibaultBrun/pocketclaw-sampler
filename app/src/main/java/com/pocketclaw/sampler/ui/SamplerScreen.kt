@@ -214,34 +214,75 @@ private fun PadEditorDialog(index: Int, state: UiState, vm: SamplerViewModel, on
     )
 }
 
-/** One-octave chromatic keyboard that triggers the kb instrument. */
+/**
+ * Full chromatic keyboard (white + black keys) that plays the keyboard
+ * instrument, pitch-shifted per note. Includes REC MIC to record a sound and
+ * harmonise it across all keys, plus octave shift.
+ */
 @Composable
 private fun ChromaticKeyboard(vm: SamplerViewModel, onImport: (Int) -> Unit, modifier: Modifier) {
-    val base = 60
+    val state by vm.ui.collectAsState()
+    var octave by remember { mutableStateOf(5) }          // octave 5 => base C = 60
+    val base = octave * 12
+    val isRec = state.recordingKeyboard
+
+    // semitone offsets within an octave for white and black keys
     val whites = listOf(0, 2, 4, 5, 7, 9, 11, 12)
+    // black-key semitone + its position between white keys (index of left white)
+    val blacks = listOf(1 to 0, 3 to 1, 6 to 3, 8 to 4, 10 to 5)
+
     Surface(color = StudioSurface, shape = RoundedCornerShape(12.dp), modifier = modifier) {
         Column(Modifier.fillMaxSize().padding(6.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Chip("IMP clavier") { onImport(NativeAudio.KEYBOARD_ID) }
-                Chip("Knob→Attack") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_ATTACK)) }
-                Chip("Knob→Release") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_RELEASE)) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Chip(if (isRec) "■ STOP" else "REC MIC",
+                    color = if (isRec) StudioAccent2 else Color(0xFF30303C)) {
+                    if (isRec) vm.stopRecordKeyboard() else vm.recordKeyboard()
+                }
+                Chip("IMP") { onImport(NativeAudio.KEYBOARD_ID) }
+                Chip("Oct -") { if (octave > 2) octave-- }
+                Text("C$octave", color = StudioText, fontSize = 11.sp)
+                Chip("Oct +") { if (octave < 7) octave++ }
+                Chip("Knob→Atk") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_ATTACK)) }
+                Chip("Knob→Rel") { vm.startLearn(LearnTarget.Knob(KnobTarget.KB_RELEASE)) }
             }
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                whites.forEach { semis ->
-                    val note = base + semis
-                    var down by remember { mutableStateOf(false) }
-                    Surface(
-                        color = if (down) PadActive else Color(0xFFEDEDED),
-                        shape = RoundedCornerShape(6.dp),
-                        modifier = Modifier.weight(1f).fillMaxHeight().pointerInput(note) {
-                            detectTapGestures(onPress = {
-                                down = true; vm.triggerKey(note); tryAwaitRelease(); vm.keyOff(note); down = false
-                            })
+            // white keys as the base row; black keys overlaid on top
+            Box(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    whites.forEach { semis ->
+                        KeyboardKey(vm, base + semis, white = true, Modifier.weight(1f).fillMaxHeight())
+                    }
+                }
+                // black keys: positioned at ~ (leftWhite+0.72)/8 of the width
+                BoxWithConstraints(Modifier.fillMaxSize()) {
+                    val unit = maxWidth / 8f
+                    blacks.forEach { (semis, leftWhite) ->
+                        Box(
+                            Modifier
+                                .offset(x = unit * (leftWhite + 0.68f))
+                                .width(unit * 0.62f)
+                                .fillMaxHeight(0.6f)
+                        ) {
+                            KeyboardKey(vm, base + semis, white = false, Modifier.fillMaxSize())
                         }
-                    ) {}
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun KeyboardKey(vm: SamplerViewModel, note: Int, white: Boolean, modifier: Modifier) {
+    var down by remember { mutableStateOf(false) }
+    Surface(
+        color = if (down) PadActive else if (white) Color(0xFFEDEDED) else Color(0xFF101014),
+        shape = RoundedCornerShape(if (white) 6.dp else 4.dp),
+        modifier = modifier.pointerInput(note) {
+            detectTapGestures(onPress = {
+                down = true; vm.triggerKey(note); tryAwaitRelease(); vm.keyOff(note); down = false
+            })
+        }
+    ) {}
 }

@@ -37,6 +37,7 @@ data class UiState(
     val midiDevice: String? = null,
     val engineReady: Boolean = false,
     val recordingPadIndex: Int? = null,
+    val recordingKeyboard: Boolean = false,
     val micLevel: Float = 0f,
     val learning: LearnTarget? = null,
     val playing: Boolean = false,
@@ -193,6 +194,34 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
             pendingPadFile = null
             _ui.value = _ui.value.copy(
                 recordingPadIndex = null, micLevel = 0f, project = project.copy()
+            )
+        }
+    }
+
+    // Record a mic sample for the CHROMATIC KEYBOARD, then spread it over the
+    // keys with pitch-shifting. rootNote is kept at its current value so the
+    // recorded pitch sounds natural around that key.
+    private var pendingKeyboardFile: File? = null
+
+    fun recordKeyboard() {
+        val dir = store.samplesDir(project.name)
+        val out = File(dir, "kb_${System.currentTimeMillis()}.wav")
+        _ui.value = _ui.value.copy(recordingKeyboard = true)
+        recorder.start(out) { lvl -> _ui.value = _ui.value.copy(micLevel = lvl) }
+        pendingKeyboardFile = out
+    }
+
+    fun stopRecordKeyboard() {
+        viewModelScope.launch {
+            recorder.stop()
+            pendingKeyboardFile?.let { file ->
+                NativeAudio.nativeLoadSample(NativeAudio.KEYBOARD_ID, file.absolutePath)
+                project.keyboard.sampleFile = file.name
+                store.save(project)
+            }
+            pendingKeyboardFile = null
+            _ui.value = _ui.value.copy(
+                recordingKeyboard = false, micLevel = 0f, project = project.copy()
             )
         }
     }

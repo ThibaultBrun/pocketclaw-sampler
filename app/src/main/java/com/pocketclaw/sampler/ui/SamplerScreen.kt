@@ -127,7 +127,7 @@ private fun PadGrid(state: UiState, vm: SamplerViewModel, onImport: (Int) -> Uni
             Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for (col in 0 until 4) {
                     val idx = row * 4 + col
-                    Pad(idx, state, vm, Modifier.weight(1f).fillMaxHeight())
+                    Pad(idx, state, vm, onImport, Modifier.weight(1f).fillMaxHeight())
                 }
             }
         }
@@ -135,7 +135,7 @@ private fun PadGrid(state: UiState, vm: SamplerViewModel, onImport: (Int) -> Uni
 }
 
 @Composable
-private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, modifier: Modifier) {
+private fun Pad(index: Int, state: UiState, vm: SamplerViewModel, onImport: (Int) -> Unit, modifier: Modifier) {
     val pad = state.project.pads[index]
     val isRec = state.recordingPadIndex == index
     val hasSample = pad.sampleFile != null

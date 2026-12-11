@@ -124,6 +124,7 @@ class SamplerViewModel(app: Application) : AndroidViewModel(app) {
                 store.save(project)
             }
             LearnTarget.Keyboard -> { /* keyboard listens to all notes on ch1 */ }
+            is LearnTarget.Knob -> { /* knob learn handled via applyKnobLearn (CC path) */ }
         }
         _ui.value = _ui.value.copy(project = project.copy())
     }
